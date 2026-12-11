@@ -2148,6 +2148,7 @@ document.getElementById('rl-add-btn').addEventListener('click', async function()
 });
 
 let adminSessMonthFilter = null;
+let adminPastOpen = false;
 
 async function renderAdminVoteList() {
   const el = document.getElementById('admin-vote-list');
@@ -2239,7 +2240,7 @@ async function renderAdminSessList() {
   const months = [...new Set(sessions.map(s => s.date.slice(0,7)))].sort().reverse();
   if (!adminSessMonthFilter || !months.includes(adminSessMonthFilter)) adminSessMonthFilter = months.includes(thisMonth) ? thisMonth : months[0];
 
-  el.innerHTML = months.map(m => {
+  const monthBlock = m => {
     const [y, mo] = m.split('-');
     const label = `${y}년 ${parseInt(mo)}월`;
     const isThis = m === thisMonth;
@@ -2259,8 +2260,25 @@ async function renderAdminSessList() {
         </div>`).join('')}
       </div>
     </div>`;
-  }).join('');
+  };
+  let top = months.filter(m => m >= thisMonth);
+  if (!top.length) top = [months[0]];
+  const past = months.filter(m => !top.includes(m));
+  if (past.includes(adminSessMonthFilter)) adminPastOpen = true;
+  const pastCnt = sessions.filter(s => past.some(m => s.date.startsWith(m))).length;
+  el.innerHTML = top.map(monthBlock).join('') + (past.length ? `
+    <div id="adm-past-btn" onclick="toggleAdminPast()" style="display:flex;align-items:center;justify-content:space-between;padding:.75rem 1rem;cursor:pointer;border:1px dashed var(--border-strong,var(--border));border-radius:var(--rs);margin-bottom:.5rem">
+      <span style="font-size:13px;font-weight:600;color:var(--text2)">지난 기록 보기 <span style="font-weight:400;color:var(--text3)">(${past.length}개월 · ${pastCnt}개)</span></span>
+      <span id="adm-past-arrow" style="font-size:11px;color:var(--text3)">${adminPastOpen ? '▲' : '▼'}</span>
+    </div>
+    <div id="adm-past" style="display:${adminPastOpen ? 'block' : 'none'}">${past.map(monthBlock).join('')}</div>` : '');
 }
+
+window.toggleAdminPast = function() {
+  adminPastOpen = !adminPastOpen;
+  document.getElementById('adm-past').style.display = adminPastOpen ? 'block' : 'none';
+  document.getElementById('adm-past-arrow').textContent = adminPastOpen ? '▲' : '▼';
+};
 
 window.toggleAdminMonth = function(month) {
   const groups = document.querySelectorAll('[id^="adm-group-"]');
@@ -2533,7 +2551,9 @@ async function renderHR() {
   const cnt = { ok:0, wn:0, ng:0 };
   rows.forEach(r => { if (cnt[r.cls] !== undefined) cnt[r.cls]++; });
   document.getElementById('hr-summary').innerHTML =
-    `끝난 일정 ${count}개 · 참석 ${S.att} · 돨두참 ${S.dael}<br>○ ${S.okScore}점 이상 · ✕ ${S.xScore}점 미만<br>불참은 점수 없이 응답 횟수만 표시`;
+    `<div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:6px">이 기간에 끝난 일정 ${count}개</div>
+     <div style="display:flex;gap:8px;margin-bottom:3px"><span style="flex:none;width:28px;font-weight:700;color:var(--text2)">점수</span><span style="display:flex;flex-wrap:wrap;gap:2px 10px"><span>참석 ${S.att}점</span><span>돨두참 ${S.dael}점</span><span>가산점 일정 +${S.bonusDefault}</span><span>불참 0점 <span style="color:var(--text3)">(횟수만 표시)</span></span></span></div>
+     <div style="display:flex;gap:8px"><span style="flex:none;width:28px;font-weight:700;color:var(--text2)">구분</span><span style="display:flex;flex-wrap:wrap;gap:2px 10px"><span><b style="color:var(--accent)">○</b> ${S.okScore}점 이상</span><span><b style="color:#e8890c">△</b> ${S.xScore}~${S.okScore - 1}점</span><span><b style="color:#f04452">✕</b> ${S.xScore}점 미만</span></span></div>`;
   const seg = document.getElementById('hr-seg');
   const lab = { all:`전체 ${rows.length}`, ok:`○ ${cnt.ok}`, wn:`△ ${cnt.wn}`, ng:`✕ ${cnt.ng}` };
   seg.querySelectorAll('button').forEach(b => { b.textContent = lab[b.dataset.f]; b.classList.toggle('active', hrView.filter === b.dataset.f); });
