@@ -143,6 +143,9 @@ input:focus,select:focus{border-color:var(--accent);background:#fff}
 .hr-mk.wn{background:#fff3e0}.hr-mk.wn svg{stroke:#e8890c}
 .hr-mk.ng{background:#fdecee}.hr-mk.ng svg{stroke:#f04452}
 .hr-mk.nw{background:var(--surface2)}.hr-mk.nw svg{stroke:var(--text3)}
+.hr-mk.gr{background:#f1ecff}.hr-mk.gr svg{stroke:#7c5cf0}
+.hr-tag.gr{background:#f1ecff;color:#6240d6;font-weight:600}
+body.dark .hr-mk.gr{background:#2a2442}body.dark .hr-tag.gr{background:#2a2442;color:#b9a6ff}
 body.dark .hr-mk.wn{background:#3a2e1a}body.dark .hr-mk.ng{background:#3a2226}
 .hr-tag{font-size:10px;border-radius:20px;padding:1px 7px;white-space:nowrap;background:var(--surface2);color:var(--text2);font-weight:500}
 .hr-tag.rec{background:#fff3e0;color:#b45f06;font-weight:600}
@@ -875,6 +878,7 @@ body.dark .hr-tag.rec{background:#3a2e1a;color:#f0b35a}
       <button data-f="ok" onclick="setHrFilter('ok')">○</button>
       <button data-f="wn" onclick="setHrFilter('wn')">△</button>
       <button data-f="ng" onclick="setHrFilter('ng')">✕</button>
+      <button data-f="gr" onclick="setHrFilter('gr')" style="display:none">유예</button>
     </div>
   </div>
 </div>
@@ -2473,6 +2477,14 @@ function normJoined(raw) {
   if (/^\d{4}\.\d{2}\.\d{2}$/.test(t)) return t.replace(/\./g, '-');
   return '';
 }
+function hrAddMonths(dateStr, n) {
+  const d = new Date(dateStr + 'T00:00:00Z');
+  const day = d.getUTCDate();
+  d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n);
+  const dim = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, dim));
+  return d.toISOString().slice(0, 10);
+}
 function hrDaysBetween(a, b) { return Math.round((new Date(b+'T00:00:00Z') - new Date(a+'T00:00:00Z')) / 86400000); }
 
 function hrRange() {
@@ -2518,13 +2530,25 @@ function hrCompute(members, sessions, S, from, to) {
     const tags = [];
     const exempt = m.hrExempt === true;
     const isNew = !!jd && hrDaysBetween(jd, today) < S.graceDays;
+    let grace = null;
+    if (!exempt && m.hrGraceFrom && m.hrGraceTo) {
+      // 유예: 시작일 이후 '참석'만 인정 (돨두참은 인정 안 함)
+      const gs = sessions.filter(x => x.date >= m.hrGraceFrom && x.date <= m.hrGraceTo && ended(x) && (x.attendees || []).some(a => a.memberId === m.id));
+      const left = hrDaysBetween(today, m.hrGraceTo);
+      grace = { from: m.hrGraceFrom, to: m.hrGraceTo, att: gs.length, left };
+    }
     if (exempt) { cls = 'ok'; tags.push(['면제', '']); }
+    else if (grace) {
+      if (grace.att >= 1) { cls = 'ok'; tags.push(['유예 이행', 'gr']); }
+      else if (grace.left >= 0) { cls = 'gr'; tags.push([grace.left === 0 ? '유예 오늘까지' : `유예 D-${grace.left}`, 'gr']); }
+      else { cls = 'ng'; tags.push(['유예 종료 · 미이행', 'gr']); }
+    }
     else if (isNew) { cls = 'nw'; tags.push(['신규 · 판정 보류', '']); }
     else if (!jd && cls === 'ng') { cls = 'wn'; tags.push(['가입일 없음', '']); }
-    if (!exempt && (cls === 'ng' || cls === 'wn') && (abs > 0 || KW.test(m.statusMsg || ''))) tags.push(['면제 추천', 'rec']);
-    return { m, att, dael, abs, bonus, score, n, cls, tags, exempt, log };
+    if (!exempt && !grace && (cls === 'ng' || cls === 'wn') && (abs > 0 || KW.test(m.statusMsg || ''))) tags.push(['면제 추천', 'rec']);
+    return { m, att, dael, abs, bonus, score, n, cls, tags, exempt, log, grace };
   });
-  rows.sort((a, b) => b.score - a.score || a.m.name.localeCompare(b.m.name, 'ko'));
+  rows.sort((a, b) => (a.cls === 'gr' && b.cls === 'gr') ? (a.grace.left - b.grace.left) : (b.score - a.score || a.m.name.localeCompare(b.m.name, 'ko')));
   return { rows, count: list.length };
 }
 
@@ -2532,10 +2556,12 @@ const HR_SVG = {
   ok: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>',
   wn: '<svg viewBox="0 0 24 24"><path d="M12 4l9 15H3z"/></svg>',
   ng: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-  nw: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/></svg>'
+  nw: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/></svg>',
+  gr: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/></svg>'
 };
+const hrMD = d => `${Number(d.slice(5,7))}/${Number(d.slice(8,10))}`;
 const hrMk = c => `<span class="hr-mk ${c}">${HR_SVG[c]}</span>`;
-const HR_COLOR = { ok:'var(--accent)', wn:'#e8890c', ng:'#f04452', nw:'var(--text3)' };
+const HR_COLOR = { ok:'var(--accent)', wn:'#e8890c', ng:'#f04452', nw:'var(--text3)', gr:'#7c5cf0' };
 
 async function renderHR() {
   if (!isAdmin) return;
@@ -2548,15 +2574,16 @@ async function renderHR() {
   ['3m','month','custom'].forEach(k => document.getElementById('hr-p-' + k).classList.toggle('active', hrView.preset === k));
   const { rows, count } = hrCompute(members, sessions, S, from, to);
   hrRows = rows; hrCount = count;
-  const cnt = { ok:0, wn:0, ng:0 };
+  const cnt = { ok:0, wn:0, ng:0, gr:0 };
   rows.forEach(r => { if (cnt[r.cls] !== undefined) cnt[r.cls]++; });
   document.getElementById('hr-summary').innerHTML =
     `<div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:6px">이 기간에 끝난 일정 ${count}개</div>
      <div style="display:flex;gap:8px;margin-bottom:3px"><span style="flex:none;width:28px;font-weight:700;color:var(--text2)">점수</span><span style="display:flex;flex-wrap:wrap;gap:2px 10px"><span>참석 ${S.att}점</span><span>돨두참 ${S.dael}점</span><span>가산점 일정 +${S.bonusDefault}</span><span>불참 0점 <span style="color:var(--text3)">(횟수만 표시)</span></span></span></div>
      <div style="display:flex;gap:8px"><span style="flex:none;width:28px;font-weight:700;color:var(--text2)">구분</span><span style="display:flex;flex-wrap:wrap;gap:2px 10px"><span><b style="color:var(--accent)">○</b> ${S.okScore}점 이상</span><span><b style="color:#e8890c">△</b> ${S.xScore}~${S.okScore - 1}점</span><span><b style="color:#f04452">✕</b> ${S.xScore}점 미만</span></span></div>`;
   const seg = document.getElementById('hr-seg');
-  const lab = { all:`전체 ${rows.length}`, ok:`○ ${cnt.ok}`, wn:`△ ${cnt.wn}`, ng:`✕ ${cnt.ng}` };
-  seg.querySelectorAll('button').forEach(b => { b.textContent = lab[b.dataset.f]; b.classList.toggle('active', hrView.filter === b.dataset.f); });
+  if (hrView.filter === 'gr' && !cnt.gr) hrView.filter = 'all';
+  const lab = { all:`전체 ${rows.length}`, ok:`○ ${cnt.ok}`, wn:`△ ${cnt.wn}`, ng:`✕ ${cnt.ng}`, gr:`유예 ${cnt.gr}` };
+  seg.querySelectorAll('button').forEach(b => { b.textContent = lab[b.dataset.f]; b.classList.toggle('active', hrView.filter === b.dataset.f); if (b.dataset.f === 'gr') b.style.display = cnt.gr ? '' : 'none'; });
   const shown = hrView.filter === 'all' ? rows : rows.filter(r => r.cls === hrView.filter);
   if (!shown.length) { el.innerHTML = '<div class="empty">해당하는 멤버가 없어요</div>'; return; }
   el.innerHTML = shown.map(r => {
@@ -2568,6 +2595,7 @@ async function renderHR() {
       <div style="flex:1;min-width:0">
         <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px"><span class="mn">${r.m.name} ${g.e}</span>${tags}</div>
         <div class="mm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">참석 ${r.att} · 돨두참 ${r.dael} · 불참 ${r.abs}${r.bonus ? ' · 가산 +' + r.bonus : ''}</div>
+        ${r.grace ? `<div class="mm" style="color:#6240d6">유예 ${hrMD(r.grace.from)} ~ ${hrMD(r.grace.to)} · 시작 후 참석 ${r.grace.att}회</div>` : ''}
         <div class="hr-bar"><b style="width:${pct}%;background:${HR_COLOR[r.cls]}"></b></div>
       </div>
       <b style="font-size:16px;flex:none;min-width:30px;text-align:right">${r.score}</b>
@@ -2601,10 +2629,10 @@ window.openHrCapture = async function() {
   const range = `${md(from)} ~ ${md(to)}`;
   const pre = { '3m':'최근 3개월 · ', month:'이번 달 · ', custom:'' }[hrView.preset] || '';
   const mk = r => {
-    const tag = r.exempt ? '<span class="hr-tag" style="margin-left:5px">면제</span>' : '';
+    const tag = r.tags.filter(t => t[0] === '면제' || t[1] === 'gr').map(t => `<span class="hr-tag ${t[1]}" style="margin-left:5px">${t[0]}</span>`).join('');
     return `<div class="cr">${hrMk(r.cls)}<div style="min-width:0"><div class="cn">${r.m.name}${tag}</div><div class="cm">참석 ${r.att} · 돨두참 ${r.dael} · 불참 ${r.abs}${r.bonus ? ' · 가산 +' + r.bonus : ''}</div></div><div class="cc">${r.score}</div></div>`;
   };
-  const GROUPS = [['ok','○ 안전','var(--accent)'],['wn','△ 주의','#e8890c'],['nw','· 신규 (판정 보류)','var(--text3)'],['ng','✕ 후보','#f04452']];
+  const GROUPS = [['ok','○ 안전','var(--accent)'],['wn','△ 주의','#e8890c'],['gr','◷ 유예 중','#7c5cf0'],['nw','· 신규 (판정 보류)','var(--text3)'],['ng','✕ 후보','#f04452']];
   let body = '';
   if (f === 'all') {
     GROUPS.forEach(g => {
@@ -2615,7 +2643,7 @@ window.openHrCapture = async function() {
   } else {
     body = hrRows.filter(r => r.cls === f).map(mk).join('') || '<div class="empty">해당하는 멤버가 없어요</div>';
   }
-  const ftitle = { all:'', ok:' · ○ 안전', wn:' · △ 주의', ng:' · ✕ 후보' }[f];
+  const ftitle = { all:'', ok:' · ○ 안전', wn:' · △ 주의', ng:' · ✕ 후보', gr:' · ◷ 유예 중' }[f];
   const right = f === 'ng' ? '후보는 확정이 아니에요' : `참석 ${S.att} · 돨두참 ${S.dael} · 불참은 점수 없음`;
   const el = document.getElementById('hr-cap');
   el.innerHTML = `<p class="ct">인사고과${ftitle} · ${range}</p><p class="cs">${pre}끝난 일정 ${hrCount}개</p>${body}<div class="cf"><span>○ 안전 · △ 주의 · ✕ 후보</span><span>${right}</span></div>`;
@@ -2656,6 +2684,19 @@ window.openHrDetail = function(id) {
     </div>
     <div class="m" style="font-size:12px;color:var(--text3);margin-bottom:.9rem">기간 내 대상 일정 ${r.n}개 · 점수 ${r.score}점${r.bonus ? ' (가산 +' + r.bonus + ' 포함)' : ''}</div>
     ${logHtml}
+    <div style="border-top:1px solid var(--border);padding-top:.8rem;margin-bottom:.9rem">
+      <div style="font-size:14px;font-weight:700;margin-bottom:.5rem">유예 ${r.grace ? `<span class="hr-tag gr" style="margin-left:4px">${r.tags.find(t => t[1] === 'gr') ? r.tags.find(t => t[1] === 'gr')[0] : ''}</span>` : ''}</div>
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:.5rem">
+        <input type="date" id="hr-gr-from" value="${r.grace ? r.grace.from : getToday()}" style="margin:0;flex:1;min-width:0;width:auto;padding:.6rem .5rem;font-size:13px"/>
+        <span style="color:var(--text3)">~</span>
+        <input type="date" id="hr-gr-to" value="${r.grace ? r.grace.to : hrAddMonths(getToday(), 1)}" style="margin:0;flex:1;min-width:0;width:auto;padding:.6rem .5rem;font-size:13px"/>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:.4rem">
+        ${r.grace ? `<button class="btn bs" onclick="hrClearGrace('${m.id}')" style="flex:1;margin:0">유예 해제</button>` : ''}
+        <button class="btn bs" onclick="hrSaveGrace('${m.id}')" style="flex:${r.grace ? 1 : 'auto'};margin:0;width:${r.grace ? 'auto' : '100%'}">${r.grace ? '기간 저장' : '유예 시작'}</button>
+      </div>
+      <div style="font-size:12px;color:var(--text3);line-height:1.5">유예 중에는 시작일 이후 <b>참석</b>만 인정해요. 돨두참은 인정하지 않아요. 기간 안에 참석 1번이면 이행이에요.</div>
+    </div>
     <label style="display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;margin-bottom:.6rem;cursor:pointer">
       <input type="checkbox" id="hr-ex-chk" ${r.exempt ? 'checked' : ''} style="width:20px;height:20px;margin:0"/> 면제로 표시
     </label>
@@ -2665,6 +2706,20 @@ window.openHrDetail = function(id) {
       <button class="btn bp" onclick="hrSaveExempt('${m.id}')" style="flex:2;margin:0">저장</button>
     </div>`;
   openModal('hr-detail-modal');
+};
+window.hrSaveGrace = async function(id) {
+  const from = document.getElementById('hr-gr-from').value;
+  const to = document.getElementById('hr-gr-to').value;
+  if (!from || !to) { toast('유예 기간을 입력해주세요'); return; }
+  if (to < from) { toast('종료일이 시작일보다 빨라요'); return; }
+  await db.collection('members').doc(id).update({ hrGraceFrom: from, hrGraceTo: to });
+  clearCache(); closeModal('hr-detail-modal'); toast('유예를 설정했어요');
+  renderHR();
+};
+window.hrClearGrace = async function(id) {
+  await db.collection('members').doc(id).update({ hrGraceFrom: '', hrGraceTo: '' });
+  clearCache(); closeModal('hr-detail-modal'); toast('유예를 해제했어요');
+  renderHR();
 };
 window.hrSaveExempt = async function(id) {
   const on = document.getElementById('hr-ex-chk').checked;
