@@ -613,11 +613,10 @@ body.dark .hr-tag.rec{background:#3a2e1a;color:#f0b35a}
 
     <div style="border-top:1px solid var(--border);margin-top:1.1rem;padding-top:1.1rem">
       <div style="font-size:15px;font-weight:700;color:var(--text);margin:0 0 .65rem;margin-bottom:.25rem">가산점 일정</div>
-      <div style="font-size:12px;color:var(--text3);margin-bottom:.6rem">참석한 사람에게만 더해져요. 점수를 비우면 20점이에요.</div>
+      <div style="font-size:12px;color:var(--text3);margin-bottom:.6rem">참석한 사람에게만 20점이 더해져요.</div>
       <div id="hrs-bonus-list" style="margin-bottom:.5rem"></div>
       <div style="display:flex;gap:6px">
         <select id="hrs-bsess" style="margin:0;flex:1;min-width:0;font-size:13px"></select>
-        <input type="number" id="hrs-bpts" style="margin:0;width:76px" placeholder="점수"/>
         <button class="ebtn" onclick="hrAddBonus()" style="flex-shrink:0">추가</button>
       </div>
     </div>
@@ -2662,7 +2661,6 @@ window.openHrSettings = async function() {
   const sessions = await getAllSessions();
   const sel = document.getElementById('hrs-bsess');
   sel.innerHTML = '<option value="">일정 선택</option>' + sessions.map(s => `<option value="${s.id}">${s.date.slice(5).replace('-','/')} ${s.name}</option>`).join('');
-  document.getElementById('hrs-bpts').value = '';
   hrRenderBonus(sessions);
   openModal('hr-settings-modal');
 };
@@ -2678,10 +2676,9 @@ async function hrRenderBonus(sessionsArg) {
 window.hrAddBonus = function() {
   const id = document.getElementById('hrs-bsess').value;
   if (!id) { toast('일정을 선택해주세요'); return; }
-  const pts = Number(document.getElementById('hrs-bpts').value) || HR_DEFAULT.bonusDefault;
+  const pts = HR_DEFAULT.bonusDefault;
   hrDraftBonus[id] = pts;
   document.getElementById('hrs-bsess').value = '';
-  document.getElementById('hrs-bpts').value = '';
   hrRenderBonus();
 };
 window.hrRemoveBonus = function(id) { delete hrDraftBonus[id]; hrRenderBonus(); };
